@@ -1,15 +1,29 @@
 import Foundation
 import AppKit
 
+/// Lightweight, mockable metadata for one item. Populated by `LiveFileSystem`
+/// from `URLResourceValues` (metadata-only — reading these keys never faults an
+/// iCloud download, KTD6).
+struct FileMetadata: Equatable {
+    var isDirectory: Bool
+    /// On-disk allocated size for files; directories report 0 (the engine rolls up).
+    var allocatedSize: Int64
+    /// Identity for hard-link / APFS-clone dedupe (`.fileResourceIdentifierKey`).
+    /// Equal values ⇒ same underlying storage; nil for directories.
+    var resourceIdentifierHash: Int?
+    /// iCloud-offloaded placeholder (dataless) — visible, not freed by deleting.
+    var isOffloaded: Bool
+}
+
 /// Metadata-only file-system seam (KTD5).
 ///
-/// Deliberately exposes NO content-reading API, so the engine can never open a
-/// sensitive file's bytes. The single permanent-delete primitive lives here in
-/// the live wrapper and nowhere else — `permanentlyRemove` is called only by
-/// `TrashService` (enforced by `BuildGuardTests` + the DeleteService spy test).
+/// Exposes NO content-reading API, so the engine can never open a sensitive
+/// file's bytes. The single permanent-delete primitive lives in the live wrapper
+/// and nowhere else — `permanentlyRemove` is called only by `TrashService`
+/// (enforced by `BuildGuardTests` + the DeleteService spy test).
 protocol FileSystem {
-    func contentsOfDirectory(at url: URL, keys: [URLResourceKey]) throws -> [URL]
-    func resourceValues(for url: URL, keys: Set<URLResourceKey>) throws -> URLResourceValues
+    func contentsOfDirectory(at url: URL) throws -> [URL]
+    func metadata(for url: URL) throws -> FileMetadata
     func trashItem(at url: URL) throws -> URL
     func permanentlyRemove(at url: URL) throws
     func homeDirectory() -> URL
@@ -22,12 +36,31 @@ protocol FileSystem {
 struct LiveFileSystem: FileSystem {
     private let fm = FileManager.default
 
-    func contentsOfDirectory(at url: URL, keys: [URLResourceKey]) throws -> [URL] {
-        try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [])
+    func contentsOfDirectory(at url: URL) throws -> [URL] {
+        try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [])
     }
 
-    func resourceValues(for url: URL, keys: Set<URLResourceKey>) throws -> URLResourceValues {
-        try url.resourceValues(forKeys: keys)
+    func metadata(for url: URL) throws -> FileMetadata {
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey,
+            .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey,
+            .fileResourceIdentifierKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ]
+        let v = try url.resourceValues(forKeys: keys)
+        let isDir = v.isDirectory ?? false
+        let size = Int64(v.totalFileAllocatedSize ?? v.fileAllocatedSize ?? v.fileSize ?? 0)
+        let rid = (v.fileResourceIdentifier as? NSObject)?.hash
+        var offloaded = false
+        if let status = v.ubiquitousItemDownloadingStatus {
+            offloaded = (status == .notDownloaded)
+        }
+        return FileMetadata(
+            isDirectory: isDir,
+            allocatedSize: isDir ? 0 : size,
+            resourceIdentifierHash: isDir ? nil : rid,
+            isOffloaded: offloaded
+        )
     }
 
     func trashItem(at url: URL) throws -> URL {
