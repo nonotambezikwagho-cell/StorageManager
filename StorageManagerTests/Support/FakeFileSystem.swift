@@ -24,6 +24,8 @@ final class FakeFileSystem: FileSystem {
     var installedApps: Set<String> = []
     /// Paths that should fail to trash (e.g., simulating a full disk).
     var failTrashFor: Set<String> = []
+    /// Paths that should fail to permanently remove.
+    var failRemoveFor: Set<String> = []
 
     // MARK: Builders
 
@@ -68,6 +70,7 @@ final class FakeFileSystem: FileSystem {
     }
 
     func permanentlyRemove(at url: URL) throws {
+        if failRemoveFor.contains(url.path) { throw CocoaError(.fileWriteNoPermission) }
         removedPaths.append(url.path)
     }
 
