@@ -11,6 +11,7 @@ final class FakeFileSystem: FileSystem {
         var offloaded: Bool
         var children: [String]
         var denyContents: Bool
+        var addedDate: Date?
     }
 
     private(set) var entries: [String: Entry] = [:]
@@ -26,14 +27,14 @@ final class FakeFileSystem: FileSystem {
 
     // MARK: Builders
 
-    func addDir(_ path: String, children: [String] = [], denyContents: Bool = false) {
+    func addDir(_ path: String, children: [String] = [], denyContents: Bool = false, addedDate: Date? = nil) {
         entries[path] = Entry(isDirectory: true, size: 0, rid: nil, offloaded: false,
-                              children: children, denyContents: denyContents)
+                              children: children, denyContents: denyContents, addedDate: addedDate)
     }
 
-    func addFile(_ path: String, size: Int64, rid: Int? = nil, offloaded: Bool = false) {
+    func addFile(_ path: String, size: Int64, rid: Int? = nil, offloaded: Bool = false, addedDate: Date? = nil) {
         entries[path] = Entry(isDirectory: false, size: size, rid: rid, offloaded: offloaded,
-                              children: [], denyContents: false)
+                              children: [], denyContents: false, addedDate: addedDate)
     }
 
     // MARK: FileSystem
@@ -53,7 +54,8 @@ final class FakeFileSystem: FileSystem {
             isDirectory: e.isDirectory,
             allocatedSize: e.isDirectory ? 0 : e.size,
             resourceIdentifierHash: e.isDirectory ? nil : e.rid,
-            isOffloaded: e.offloaded
+            isOffloaded: e.offloaded,
+            addedDate: e.addedDate
         )
     }
 

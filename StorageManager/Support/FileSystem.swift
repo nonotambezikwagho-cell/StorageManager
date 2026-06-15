@@ -13,6 +13,9 @@ struct FileMetadata: Equatable {
     var resourceIdentifierHash: Int?
     /// iCloud-offloaded placeholder (dataless) — visible, not freed by deleting.
     var isOffloaded: Bool
+    /// When the item was added to its directory (`.addedToDirectoryDateKey`),
+    /// used by the Downloads-by-age junk tier. nil if unavailable.
+    var addedDate: Date? = nil
 }
 
 /// Metadata-only file-system seam (KTD5).
@@ -46,6 +49,7 @@ struct LiveFileSystem: FileSystem {
             .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey,
             .fileResourceIdentifierKey,
             .ubiquitousItemDownloadingStatusKey,
+            .addedToDirectoryDateKey,
         ]
         let v = try url.resourceValues(forKeys: keys)
         let isDir = v.isDirectory ?? false
@@ -59,7 +63,8 @@ struct LiveFileSystem: FileSystem {
             isDirectory: isDir,
             allocatedSize: isDir ? 0 : size,
             resourceIdentifierHash: isDir ? nil : rid,
-            isOffloaded: offloaded
+            isOffloaded: offloaded,
+            addedDate: v.addedToDirectoryDate
         )
     }
 
