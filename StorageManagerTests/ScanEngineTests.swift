@@ -30,7 +30,7 @@ final class ScanEngineTests: XCTestCase {
         XCTAssertEqual(node.allocatedSize, 1000, "shared storage counts once")
     }
 
-    func testOffloadedFileMarkedAndNotFaulted() async throws {
+    func testOffloadedFileMarkedFromBatchWithoutPerFileStat() async throws {
         let fs = FakeFileSystem()
         fs.addDir("/Users/test/root", children: ["/Users/test/root/cloud.key"])
         fs.addFile("/Users/test/root/cloud.key", size: 0, offloaded: true)
@@ -38,8 +38,22 @@ final class ScanEngineTests: XCTestCase {
         let node = try await makeEngine(fs).scan(URL(fileURLWithPath: "/Users/test/root"))
         let child = try XCTUnwrap(node.children?.first)
         XCTAssertTrue(child.isOffloaded)
-        // Only metadata was consulted — there is no content-read API at all.
-        XCTAssertTrue(fs.metadataCalls.contains("/Users/test/root/cloud.key"))
+        // The offloaded flag came from the batched listing — no separate per-file stat.
+        XCTAssertFalse(fs.metadataCalls.contains("/Users/test/root/cloud.key"))
+    }
+
+    func testBatchedListingMeansNoPerFileStat() async throws {
+        let fs = FakeFileSystem()
+        fs.addDir("/Users/test/root", children: ["/Users/test/root/a", "/Users/test/root/sub"])
+        fs.addFile("/Users/test/root/a", size: 1)
+        fs.addDir("/Users/test/root/sub", children: ["/Users/test/root/sub/b"])
+        fs.addFile("/Users/test/root/sub/b", size: 2)
+
+        _ = try await makeEngine(fs).scan(URL(fileURLWithPath: "/Users/test/root"))
+        // Fix #1: only the root uses a separate stat; every other item's size
+        // comes from one batched listing per directory.
+        XCTAssertEqual(fs.metadataCalls, ["/Users/test/root"])
+        XCTAssertEqual(Set(fs.entriesCalls), ["/Users/test/root", "/Users/test/root/sub"])
     }
 
     func testPermissionDeniedSubtreeSkippedButScanCompletes() async throws {

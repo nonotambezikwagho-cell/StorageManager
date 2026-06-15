@@ -16,6 +16,8 @@ final class FakeFileSystem: FileSystem {
 
     private(set) var entries: [String: Entry] = [:]
     private(set) var metadataCalls: [String] = []
+    /// Directories whose batched listing was requested (one per real directory).
+    private(set) var entriesCalls: [String] = []
     private(set) var trashedPaths: [String] = []
     private(set) var removedPaths: [String] = []
 
@@ -47,6 +49,25 @@ final class FakeFileSystem: FileSystem {
         }
         if e.denyContents { throw CocoaError(.fileReadNoPermission) }
         return e.children.map { URL(fileURLWithPath: $0) }
+    }
+
+    func entries(of directory: URL) throws -> [DirectoryEntry] {
+        guard let e = entries[directory.path], e.isDirectory else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        if e.denyContents { throw CocoaError(.fileReadNoPermission) }
+        entriesCalls.append(directory.path)
+        // Batched listing: child metadata comes WITHOUT a separate metadata() stat.
+        return e.children.compactMap { childPath in
+            guard let ce = entries[childPath] else { return nil }
+            return DirectoryEntry(url: URL(fileURLWithPath: childPath), metadata: FileMetadata(
+                isDirectory: ce.isDirectory,
+                allocatedSize: ce.isDirectory ? 0 : ce.size,
+                resourceIdentifierHash: ce.isDirectory ? nil : ce.rid,
+                isOffloaded: ce.offloaded,
+                addedDate: ce.addedDate
+            ))
+        }
     }
 
     func metadata(for url: URL) throws -> FileMetadata {
